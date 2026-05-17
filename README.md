@@ -18,10 +18,22 @@ uses only the very basic C++ features, it is extremely portable.
 ## The Psil Language
 
 The Psil language is defined over the ASCII character set.  Types are
-symbol, integer, flonum (defaults to single precision floating point,
-can be built as double precision by defining `FLONUM_IS_DOUBLE`),
-string, cons, function, and lambda (i.e, closure, a function with
-its lexical environment.)
+symbol, integer, bignum (arbitrary-precision integer; see below), flonum
+(defaults to single precision floating point, can be built as double
+precision by defining `FLONUM_IS_DOUBLE`), string, cons, function, and
+lambda (i.e, closure, a function with its lexical environment.)
+
+Integer arithmetic auto-promotes to bignum on overflow:  for example,
+`(* 100000 100000)` returns `10000000000` (a bignum) rather than a
+wrapped or truncated value.  Results that fall back within
+`PsilInteger` range are normalized to plain integers.
+
+Bignums have two interchangeable backends, selected at compile time:
+
+- Default:  a hand-rolled implementation using little-endian base-10^9
+  limbs.  Keeps Psil dependency-free.
+- `make BIGNUM_USES_GMP=1`:  wraps libgmp's `mpz_t`.  Faster and more
+  complete, but requires the GMP headers and `-lgmp` at link time.
 
 The predefined symbols are: `T` and `NIL`.
 
@@ -81,24 +93,33 @@ Commands are available at the top level and are proceeded by a colon (':'.)
 
 `Stack.cpp` - Implement the data and control stack.
 
-`testforms`, `testforms-features`, `testforms-define` - Regression-test input scripts (with matching `psil-testforms*.out` / `.err` expected outputs.)
+`Bignum.cpp` - Arbitrary-precision integer support.  Hand-rolled
+base-10^9 implementation by default; wraps libgmp under
+`-DBIGNUM_USES_GMP`.
+
+`testforms`, `testforms-features`, `testforms-define`, `testforms-bignum` -
+Regression-test input scripts (with matching `psil-testforms*.out` /
+`.err` expected outputs.)
 
 ## Testing
 
 Run `make test` to build the interpreter and exercise the regression
 suites:  the original `testforms` smoke test, `testforms-features`
-(dotted-pair and string literal coverage), and `testforms-define`
+(dotted-pair and string literal coverage), `testforms-define`
 (error-path regressions around the `define` special form, with lambda
-environment pointer addresses normalized via `sed` before diffing.)
+environment pointer addresses normalized via `sed` before diffing),
+and `testforms-bignum` (bignum literals, auto-promotion on overflow,
+and integer arithmetic / comparison across mixed int and bignum
+operands.)  All four suites should produce byte-identical output
+under both bignum backends.
 
 ## Deficiencies
 
-There are many missing features, including garbage collection and a
-richer set of types, such as bignums.  The reader could be a lot more
-powerful (e.g, quasiquote.)  A-list environments could be replaced
-with hash tables, perhaps adaptively, based on size.  Macros would be
-nice.  Non-strict evaluation would also be good to have.  So would
-some sort of debugger.
+There are many missing features, including garbage collection.  The
+reader could be a lot more powerful (e.g, quasiquote.)  A-list
+environments could be replaced with hash tables, perhaps adaptively,
+based on size.  Macros would be nice.  Non-strict evaluation would
+also be good to have.  So would some sort of debugger.
 
 The current dynamic environment is used as the implicit environment
 the `eval` and `apply` functions, while using the current top-level

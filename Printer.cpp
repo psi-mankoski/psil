@@ -45,6 +45,8 @@ int Print(Form *form, FILE *outstream)
         fprintf(outstream, "%s", SymbolName(form));
     } else if (IsInteger(form)) {
         fprintf(outstream, "%d", IntegerValue(form));
+    } else if (IsBignum(form)) {
+        BignumPrint(form, outstream);
     } else if (IsFlonum(form)) {
         fprintf(outstream, "%f", FlonumValue(form));
     } else if (IsString(form)) {
