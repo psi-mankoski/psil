@@ -19,6 +19,8 @@
 
 
 #include <ctype.h>
+#include <errno.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 #include <search.h>
@@ -124,32 +126,36 @@ Form *Intern(const char *token)
     return (Form *) tokenEntryPtr->data;
 }
 
-bool ParseInteger(const char *token, int &integer)
+// True if `token` looks like a decimal integer literal:  an optional
+// leading sign, one or more digits, and an optional trailing decimal point.
+static bool IsIntegerToken(const char *token)
 {
-    bool success = false, sawDigit = false;
+    bool sawDigit = false;
     const char *ptr = token;
 
-    // Look for optional leading sign.
     if ((*ptr == '+') || (*ptr == '-'))
       ptr++;
-
-    // Look for a sequence of decimal digits.
     while (*ptr && isdigit(*ptr)) {
         sawDigit = true;
         ptr++;
     }
-
-    // Look for an optional trailing decimal point.
     if (sawDigit && (*ptr == '.'))
       ptr++;
+    return sawDigit && !*ptr;
+}
 
-    // Check for successfully reaching the end of the token.
-    if (sawDigit && !*ptr) {
-        success = true;
-        integer = atoi(token);
-    }
+bool ParseInteger(const char *token, int &integer)
+{
+    if (!IsIntegerToken(token))
+      return false;
 
-    return success;
+    errno = 0;
+    long v = strtol(token, NULL, 10);             // stops at trailing '.'
+    if (errno == ERANGE || v > INT_MAX || v < INT_MIN)
+      return false;                               // overflow:  caller may try bignum
+
+    integer = (int) v;
+    return true;
 }
 
 bool ParseFlonum(const char *token, double &flonum)
@@ -308,6 +314,18 @@ Form *ReadAtom(const char *token)
         return SymbolNIL;
     } else if (ParseInteger(token, integer)) {
         form = MakeInteger(integer);
+    } else if (IsIntegerToken(token)) {
+        // Integer-shaped but overflows PsilInteger:  promote to bignum.
+        // Strip any trailing decimal point before handing off the digits.
+        size_t n = strlen(token);
+        if (n > 0 && token[n - 1] == '.') {
+            char buf[kMaxTokenLen];
+            memcpy(buf, token, n - 1);
+            buf[n - 1] = '\0';
+            form = MakeBignumFromString(buf);
+        } else {
+            form = MakeBignumFromString(token);
+        }
     } else if (ParseFlonum(token, flonum)) {
         form = MakeFlonum(flonum);
     } else {

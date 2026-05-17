@@ -38,12 +38,21 @@ CFLAGS = $(BASE_CFLAGS) -O3
 
 endif
 
+# Bignum backend selection.  Default is the hand-rolled implementation
+# (no extra flags).  Set BIGNUM_USES_GMP=1 to wrap libgmp's mpz_t instead;
+# this requires the GMP headers and -lgmp at link time.
+ifeq ($(BIGNUM_USES_GMP),1)
+CFLAGS += -DBIGNUM_USES_GMP
+LDLIBS += -lgmp
+endif
+
 CXXFLAGS = $(CFLAGS)
 
 HEADERS = $(SRCDIR)/Psil.h \
 	  $(SRCDIR)/PsilTypes.h
 
-SOURCES = $(SRCDIR)/Command.cpp \
+SOURCES = $(SRCDIR)/Bignum.cpp \
+	  $(SRCDIR)/Command.cpp \
 	  $(SRCDIR)/Environment.cpp \
 	  $(SRCDIR)/Error.cpp \
 	  $(SRCDIR)/Evaluator.cpp \
@@ -67,7 +76,7 @@ gdb:
 	$(MAKE) "CFLAGS=$(BASE_CFLAGS)"
 
 $(PROGRAMS):	$(OBJECTS)
-	$(LINK.cc) -o $@ $^
+	$(LINK.cc) -o $@ $^ $(LDLIBS)
 
 $(OBJECTS):	$(HEADERS)
 
@@ -82,6 +91,8 @@ test:	$(PROGRAMS)
 	  && diff psil-testforms-define.err .define.tmp.err \
 	  && rm -f .define.tmp.err \
 	  && echo "PASS  testforms-define"
+	@./psil testforms-bignum 2>&1 | diff psil-testforms-bignum.out - \
+	  && echo "PASS  testforms-bignum"
 
 clean:
 	$(RM) $(OBJECTS) .define.tmp.err

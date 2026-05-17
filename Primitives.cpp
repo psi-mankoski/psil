@@ -51,6 +51,16 @@ bool IsInteger(Form *form)
     return (form && (form->type == kPsilInteger));
 }
 
+bool IsBignum(Form *form)
+{
+    return (form && (form->type == kPsilBignum));
+}
+
+bool IsExactInteger(Form *form)
+{
+    return IsInteger(form) || IsBignum(form);
+}
+
 bool IsFlonum(Form *form)
 {
     return (form && (form->type == kPsilFlonum));
@@ -58,7 +68,7 @@ bool IsFlonum(Form *form)
 
 bool IsNumber(Form *form)
 {
-    return IsInteger(form) || IsFlonum(form);
+    return IsExactInteger(form) || IsFlonum(form);
 }
 
 bool IsString(Form *form)
@@ -133,6 +143,9 @@ const char *TypeOf(Form *form)
       case kPsilInteger:
           type_str = "FIXNUM";
           break;
+      case kPsilBignum:
+          type_str = "BIGNUM";
+          break;
       case kPsilFlonum:
           type_str = "FLONUM";
           break;
@@ -188,6 +201,8 @@ double NumberValue(Form *form)
     if (form) {
         if (IsInteger(form))
           value = (double) IntegerValue(form);
+        else if (IsBignum(form))
+          value = BignumToDouble(form);
         else if (IsFlonum(form))
           value = FlonumValue(form);
         else
@@ -224,7 +239,13 @@ Environment *LambdaEnvironment(Form *form)
 
 bool Eq(Form *x, Form *y)
 {
-    return (x == y) || (IsInteger(x) && IsInteger(y) && (IntegerValue(x) == IntegerValue(y)));
+    if (x == y)
+      return true;
+    if (IsInteger(x) && IsInteger(y))
+      return IntegerValue(x) == IntegerValue(y);
+    if (IsExactInteger(x) && IsExactInteger(y))
+      return BignumCompare(x, y) == 0;
+    return false;
 }
 
 bool EqStr(Form *form, const char *string)
@@ -448,6 +469,8 @@ Form *Zerop(Form *x)
     if (!IsNumber(x))
       return ErrorForm("Zerop():  Non-numeric argument!\n");
 
+    if (IsExactInteger(x))
+      return BignumFormIsZero(x) ? SymbolT : SymbolNIL;
     return NumberValue(x) == 0.0 ? SymbolT : SymbolNIL;
 }
 
@@ -456,6 +479,8 @@ Form *NumberEqual(Form *x, Form *y)
     if (!IsNumber(x) || !IsNumber(y))
       return ErrorForm("NumberEqual():  Non-numeric argument(s)!\n");
 
+    if (IsExactInteger(x) && IsExactInteger(y))
+      return BignumCompare(x, y) == 0 ? SymbolT : SymbolNIL;
     return NumberValue(x) == NumberValue(y) ? SymbolT : SymbolNIL;
 }
 
@@ -464,6 +489,8 @@ Form *Less(Form *x, Form *y)
     if (!IsNumber(x) || !IsNumber(y))
       return ErrorForm("Less():  Non-numeric argument(s)!\n");
 
+    if (IsExactInteger(x) && IsExactInteger(y))
+      return BignumCompare(x, y) < 0 ? SymbolT : SymbolNIL;
     return NumberValue(x) < NumberValue(y) ? SymbolT : SymbolNIL;
 }
 
@@ -472,6 +499,8 @@ Form *LessEqual(Form *x, Form *y)
     if (!IsNumber(x) || !IsNumber(y))
       return ErrorForm("LessEqual():  Non-numeric argument(s)!\n");
 
+    if (IsExactInteger(x) && IsExactInteger(y))
+      return BignumCompare(x, y) <= 0 ? SymbolT : SymbolNIL;
     return NumberValue(x) <= NumberValue(y) ? SymbolT : SymbolNIL;
 }
 
@@ -480,6 +509,8 @@ Form *Greater(Form *x, Form *y)
     if (!IsNumber(x) || !IsNumber(y))
       return ErrorForm("Greater():  Non-numeric argument(s)!\n");
 
+    if (IsExactInteger(x) && IsExactInteger(y))
+      return BignumCompare(x, y) > 0 ? SymbolT : SymbolNIL;
     return NumberValue(x) > NumberValue(y) ? SymbolT : SymbolNIL;
 }
 
@@ -488,6 +519,8 @@ Form *GreaterEqual(Form *x, Form *y)
     if (!IsNumber(x) || !IsNumber(y))
       return ErrorForm("GreaterEqual():  Non-numeric argument(s)!\n");
 
+    if (IsExactInteger(x) && IsExactInteger(y))
+      return BignumCompare(x, y) >= 0 ? SymbolT : SymbolNIL;
     return NumberValue(x) >= NumberValue(y) ? SymbolT : SymbolNIL;
 }
 
@@ -496,7 +529,16 @@ Form *Plus(Form *x, Form *y)
     if (!IsNumber(x) || !IsNumber(y))
       return ErrorForm("Plus():  Non-numeric argument(s)!\n");
 
-    return MakeNumber(NumberValue(x) + NumberValue(y));
+    if (IsExactInteger(x) && IsExactInteger(y)) {
+        // Fast path:  both fit in int and the result doesn't overflow.
+        if (IsInteger(x) && IsInteger(y)) {
+            int r;
+            if (!__builtin_add_overflow(IntegerValue(x), IntegerValue(y), &r))
+              return MakeInteger(r);
+        }
+        return BignumPlus(x, y);
+    }
+    return MakeFlonum(NumberValue(x) + NumberValue(y));
 }
 
 Form *Minus(Form *x, Form *y)
@@ -504,7 +546,15 @@ Form *Minus(Form *x, Form *y)
     if (!IsNumber(x) || !IsNumber(y))
       return ErrorForm("Minus():  Non-numeric argument(s)!\n");
 
-    return MakeNumber(NumberValue(x) - NumberValue(y));
+    if (IsExactInteger(x) && IsExactInteger(y)) {
+        if (IsInteger(x) && IsInteger(y)) {
+            int r;
+            if (!__builtin_sub_overflow(IntegerValue(x), IntegerValue(y), &r))
+              return MakeInteger(r);
+        }
+        return BignumMinus(x, y);
+    }
+    return MakeFlonum(NumberValue(x) - NumberValue(y));
 }
 
 Form *Times(Form *x, Form *y)
@@ -512,26 +562,38 @@ Form *Times(Form *x, Form *y)
     if (!IsNumber(x) || !IsNumber(y))
       return ErrorForm("Times():  Non-numeric argument(s)!\n");
 
-    return MakeNumber(NumberValue(x) * NumberValue(y));
+    if (IsExactInteger(x) && IsExactInteger(y)) {
+        if (IsInteger(x) && IsInteger(y)) {
+            int r;
+            if (!__builtin_mul_overflow(IntegerValue(x), IntegerValue(y), &r))
+              return MakeInteger(r);
+        }
+        return BignumTimes(x, y);
+    }
+    return MakeFlonum(NumberValue(x) * NumberValue(y));
 }
 
 Form *Divide(Form *x, Form *y)
 {
     if (!IsNumber(x) || !IsNumber(y))
       return ErrorForm("Divide():  Non-numeric argument(s)!\n");
-    else if (Zerop(y) == SymbolT)
+    if (Zerop(y) == SymbolT)
       return ErrorForm("Divide():  Division by zero!\n");
 
-    return MakeNumber(NumberValue(x) / NumberValue(y));
+    if (IsExactInteger(x) && IsExactInteger(y))
+      return BignumDivide(x, y);
+    return MakeFlonum(NumberValue(x) / NumberValue(y));
 }
 
 Form *Remainder(Form *x, Form *y)
 {
     if (!IsNumber(x) || !IsNumber(y))
       return ErrorForm("Remainder():  Non-numeric argument(s)!\n");
-    else if (Zerop(y) == SymbolT)
+    if (Zerop(y) == SymbolT)
       return ErrorForm("Remainder():  Division by zero!\n");
 
+    if (IsExactInteger(x) && IsExactInteger(y))
+      return BignumRemainder(x, y);
     return MakeInteger((int) NumberValue(x) % (int) NumberValue(y));
 }
 
@@ -540,7 +602,15 @@ Form *Add1(Form *x)
     if (!IsNumber(x))
       return ErrorForm("Add1():  Non-numeric argument!\n");
 
-    return MakeNumber(NumberValue(x) + 1);
+    if (IsExactInteger(x)) {
+        if (IsInteger(x)) {
+            int r;
+            if (!__builtin_add_overflow(IntegerValue(x), 1, &r))
+              return MakeInteger(r);
+        }
+        return BignumAdd1(x);
+    }
+    return MakeFlonum(NumberValue(x) + 1.0);
 }
 
 Form *Sub1(Form *x)
@@ -548,7 +618,15 @@ Form *Sub1(Form *x)
     if (!IsNumber(x))
       return ErrorForm("Sub1():  Non-numeric argument!\n");
 
-    return MakeNumber(NumberValue(x) - 1);
+    if (IsExactInteger(x)) {
+        if (IsInteger(x)) {
+            int r;
+            if (!__builtin_sub_overflow(IntegerValue(x), 1, &r))
+              return MakeInteger(r);
+        }
+        return BignumSub1(x);
+    }
+    return MakeFlonum(NumberValue(x) - 1.0);
 }
 
 Form *Ln(Form *x)
@@ -580,7 +658,17 @@ Form *Expt(Form *x, Form *y)
     if (!IsNumber(x) || !IsNumber(y))
       return ErrorForm("Expt():  Non-numeric argument(s)!\n");
 
-    return MakeNumber(pow(NumberValue(x), NumberValue(y)));
+    // Exact integer result for an exact-integer base and a non-negative
+    // small-int exponent.  Routes through Times() so that overflow promotes
+    // to bignum automatically.
+    if (IsExactInteger(x) && IsInteger(y) && (IntegerValue(y) >= 0)) {
+        int n = IntegerValue(y);
+        Form *result = MakeInteger(1);
+        for (int i = 0; i < n; i++)
+          result = Times(result, x);
+        return result;
+    }
+    return MakeFlonum(pow(NumberValue(x), NumberValue(y)));
 }
 
 Form *Sine(Form *x)

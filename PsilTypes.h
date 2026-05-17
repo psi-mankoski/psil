@@ -56,6 +56,7 @@ typedef enum PsilType {
     kPsilBoolean,
     kPsilSymbol,
     kPsilInteger,
+    kPsilBignum,
     kPsilFlonum,
     kPsilString,
     kPsilCons,
@@ -79,6 +80,30 @@ typedef struct PsilSymbol {
 typedef const char *PsilString;
 
 typedef int PsilInteger;
+
+// Arbitrary-precision integer ("bignum").
+//
+// Two backends are available, selected at compile time:
+//
+//  - Default:  hand-rolled, using little-endian base-10^9 limbs.  Keeps
+//              Psil dependency-free and preserves portability.
+//  - -DBIGNUM_USES_GMP:  wraps libgmp's mpz_t.  Faster, complete, but
+//              requires linking against -lgmp.
+#ifdef BIGNUM_USES_GMP
+#include <gmp.h>
+typedef struct PsilBignum {
+    mpz_t value;
+} PsilBignum;
+#else
+#include <stdint.h>
+typedef uint32_t PsilBignumLimb;
+typedef struct PsilBignum {
+    int            sign;     // -1, 0, or +1
+    uint32_t       nlimbs;   // significant limbs; 0 iff value is zero
+    uint32_t       cap;      // allocated capacity (>= nlimbs)
+    PsilBignumLimb *limbs;   // base-10^9 little-endian (limbs[0] = least sig)
+} PsilBignum;
+#endif
 
 #ifdef FLONUM_IS_DOUBLE
 // (Note:  This increases the size of the Form structure by 50% on 32-bit architectures.)
@@ -116,6 +141,7 @@ typedef struct Form {
     union {
         PsilSymbol  *symbol;
         PsilInteger  integer;
+        PsilBignum  *bignum;
         PsilFlonum   flonum;
         PsilString   string;
         PsilCons     list;
