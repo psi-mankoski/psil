@@ -1,0 +1,11 @@
+(A . B)
+(1 . 2)
+(A B . C)
+(X . Y)
+(1 2 . 3)
+"hello"
+"a string with spaces"
+"escapes: 
+	"\"
+("foo" . "bar")
+("one" "two" "three")

@@ -1,0 +1,17 @@
+; Dotted-pair literals.
+'(a . b)
+'(1 . 2)
+'(a b . c)
+
+; Improper-list construction with cons.
+(cons 'x 'y)
+(cons 1 (cons 2 3))
+
+; String literals and escapes.
+"hello"
+"a string with spaces"
+"escapes: \n\t\"\\"
+
+; Strings inside cons cells.
+(cons "foo" "bar")
+'("one" "two" "three")
