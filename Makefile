@@ -71,8 +71,20 @@ $(PROGRAMS):	$(OBJECTS)
 
 $(OBJECTS):	$(HEADERS)
 
+test:	$(PROGRAMS)
+	@./psil testforms 2>&1 | diff psil-testforms.out - \
+	  && echo "PASS  testforms"
+	@./psil testforms-features 2>&1 | diff psil-testforms-features.out - \
+	  && echo "PASS  testforms-features"
+	@./psil testforms-define 2> .define.tmp.err \
+	  | sed 's/0x[0-9a-fA-F][0-9a-fA-F]*/0xADDR/g' \
+	  | diff psil-testforms-define.out - \
+	  && diff psil-testforms-define.err .define.tmp.err \
+	  && rm -f .define.tmp.err \
+	  && echo "PASS  testforms-define"
+
 clean:
-	$(RM) $(OBJECTS)
+	$(RM) $(OBJECTS) .define.tmp.err
 
 cleanest:	clean
 	$(RM) $(PROGRAMS)

@@ -142,13 +142,23 @@ Form *Eval(Form *form, Environment *env)
             CurrentEnv = SetBinding(SymbolName(Cadr(form)), value, env);
             return value;
         } else if (IsDefinition(form)) {
-            // Note:  This supports recursive function definitions, but it allows:
-            //        "(define x x)" ==> x := NIL, and also:
-            //        "(define x 1) (define x y)" ==> x := NIL if "y" is undefined!
-            env = SetBinding(SymbolName(Cadr(form)), SymbolNIL, env);
-            Form *value = Eval(Caddr(form), env);
-            CurrentEnv = SetBinding(SymbolName(Cadr(form)), value, env);
-            return value;
+            // Pre-binding the name to NIL is only needed so that a lambda
+            // body can refer to itself recursively.  For non-lambda RHS,
+            // evaluate first so that "(define x x)" errors on unbound "x"
+            // instead of silently binding x to NIL -- and so that a failing
+            // "(define x y)" does not clobber an existing binding for x.
+            Form *name = Cadr(form);
+            Form *valueForm = Caddr(form);
+            if (IsLambdaForm(valueForm)) {
+                env = SetBinding(SymbolName(name), SymbolNIL, env);
+                Form *value = Eval(valueForm, env);
+                CurrentEnv = SetBinding(SymbolName(name), value, env);
+                return value;
+            } else {
+                Form *value = Eval(valueForm, env);
+                CurrentEnv = SetBinding(SymbolName(name), value, env);
+                return value;
+            }
         } else
           return Apply(Car(form), Cdr(form), env);
     } else {

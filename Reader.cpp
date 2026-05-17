@@ -8,9 +8,7 @@
 
        XXX -- Features Currently Missing:
        ----------------------------------
-        - Support for backslash, backquote, etc.
-        - Support for reading dotted lists.
-        - Support for reading strings.
+        - Full support for backquote / quasiquote.
         - Support for readtables.
 
     Copyright (c) 1999-2019 Joseph J. Mankoski ***PSI***
@@ -246,6 +244,32 @@ char ReadToken(FILE *instream, char *token)
     if (c == EOF)
       return EOF;
 
+    // Handle string literals:  Read everything between the double quotes,
+    // with simple backslash escapes, and return kDoubleQuote to signal a string.
+    if (c == kDoubleQuote) {
+        while (((c = ReadChar(instream)) != EOF) && (c != kDoubleQuote)) {
+            if (c == kBackSlash) {
+                char esc = ReadChar(instream);
+                if (esc == EOF)
+                  break;
+                switch (esc) {
+                  case 'n':  c = '\n'; break;
+                  case 't':  c = '\t'; break;
+                  case 'r':  c = '\r'; break;
+                  case '\\': c = '\\'; break;
+                  case '"':  c = '"';  break;
+                  default:   c = esc;  break;
+                }
+            }
+            if (index < kMaxTokenLen - 1)
+              token[index++] = c;
+        }
+        token[index] = '\0';
+        if (c == EOF)
+          Error("ReadToken():  EOF inside string literal!\n");
+        return kDoubleQuote;
+    }
+
     // XXX -- Still need to handle backslash, backquote, etc.
 
     // Accumulate the character.
@@ -327,6 +351,22 @@ Form *ReadList(FILE *instream)
         // End the current list.
         ReadLevel--;
         return SymbolNIL;
+    } else if (c == kDoubleQuote) {
+        DPrintf("ReadList():  Encountered string literal.\n");
+        Form *str = MakeString(strdup(token));
+        Form *y = ReadList(instream);
+        ReadLevel--;
+        return Cons(str, y);
+    } else if ((token[0] == kPoint) && (token[1] == '\0')) {
+        // Dotted-pair marker:  next form is the cdr, then expect ')'.
+        DPrintf("ReadList():  Encountered dotted-pair marker.\n");
+        Form *cdrForm = Read(instream);
+        char closeTok[kMaxTokenLen];
+        char closeC = ReadToken(instream, closeTok);
+        if (closeC != kRightParen)
+          Error("ReadList():  Expected ')' after dotted-pair cdr!\n");
+        ReadLevel--;
+        return cdrForm;
     } else {
         DPrintf("Recursive ReadList()...\n");
         Form *result = Cons(ReadAtom(token), ReadList(instream));
@@ -355,6 +395,9 @@ Form *Read(FILE *instream)
     if (c == kQuote) {
         DPrintf("Read():  Encountered quote.\n");
         return Cons(SymbolQUOTE, Cons(Read(instream), SymbolNIL));
+    } else if (c == kDoubleQuote) {
+        DPrintf("Read():  Encountered string literal.\n");
+        return MakeString(strdup(token));
     } else if (c == kLeftParen) {
         return ReadList(instream);
     } else if (c == kRightParen) {

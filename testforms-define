@@ -1,0 +1,16 @@
+; Regression test:  (define x x) on unbound x should error,
+;                   not silently bind x to NIL.
+(define unbound-x unbound-x)
+
+; Regression test:  a failing (define a y) where y is undefined
+;                   must NOT clobber an existing binding for a.
+(define a 42)
+a
+(define a some-undefined-symbol)
+a                       ; Must still be 42.
+
+; Sanity test:  recursive function definitions still work
+;               (lambda RHS path:  pre-bind to NIL, then update).
+(define fact (lambda (n) (if (= n 0) 1 (* n (fact (1- n))))))
+(fact 5)
+(fact 10)
