@@ -81,28 +81,29 @@ Commands are available at the top level and are proceeded by a colon (':'.)
 
 `Stack.cpp` - Implement the data and control stack.
 
+`testforms`, `testforms-features`, `testforms-define` - Regression-test input scripts (with matching `psil-testforms*.out` / `.err` expected outputs.)
+
+## Testing
+
+Run `make test` to build the interpreter and exercise the regression
+suites:  the original `testforms` smoke test, `testforms-features`
+(dotted-pair and string literal coverage), and `testforms-define`
+(error-path regressions around the `define` special form, with lambda
+environment pointer addresses normalized via `sed` before diffing.)
+
 ## Deficiencies
 
 There are many missing features, including garbage collection and a
-richer set of types, such as bignums and strings.  The reader could be
-a lot more powerful (e.g, quasiquote.)  A-list environments could be
-replaced with hash tables, perhaps adaptively, based on size.  Macros
-would be nice.  Non-strict evaluation would also be good to have.  So
-would some sort of debugger.
+richer set of types, such as bignums.  The reader could be a lot more
+powerful (e.g, quasiquote.)  A-list environments could be replaced
+with hash tables, perhaps adaptively, based on size.  Macros would be
+nice.  Non-strict evaluation would also be good to have.  So would
+some sort of debugger.
 
 The current dynamic environment is used as the implicit environment
 the `eval` and `apply` functions, while using the current top-level
 environment isn't quite right either, since that is actually the
 initial environment.
-
-There are questionably-handled edge cases in defining an unbound
-identifier in terms of itself, e.g.,
-
-`(define x x)` ==> `(setq x nil)`.
-
-and
-
-`(define a (lambda () a))` ==> `(lambda () a)`, i.e., a function returning itself.
 
 ## License
 
